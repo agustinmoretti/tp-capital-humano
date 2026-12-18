@@ -1,0 +1,110 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: capital-humano-db
+    environment:
+      POSTGRES_DB: capitalhumano
+      POSTGRES_USER: ${POSTGRES_USER:-capital}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-capital}
+    ports:
+      # 5433 en el host para no chocar con un PostgreSQL local; dentro de la red es 5432
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - tp-network
+
+  ldap:
+    image: osixia/openldap:1.5.0
+    container_name: capital-humano-ldap
+    ports:
+      - "389:389"
+    environment:
+      - LDAP_ORGANISATION=Capital Humano
+      - LDAP_DOMAIN=capitalhumano.local
+      - LDAP_ADMIN_PASSWORD=admin
+      - LDAP_TLS=false
+    volumes:
+      - ldap_data:/var/lib/ldap
+      - ldap_config:/etc/ldap/slapd.d
+      - ./ldap:/ldap-custom
+    networks:
+      - tp-network
+
+  ldap-seed:
+    image: osixia/openldap:1.5.0
+    container_name: capital-humano-ldap-seed
+    depends_on:
+      - ldap
+    volumes:
+      - ./ldap:/ldap-custom
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until ldapsearch -x -H ldap://ldap:389 -b "dc=capitalhumano,dc=local" >/dev/null 2>&1; do
+          sleep 1
+        done
+        if ! ldapsearch -x -H ldap://ldap:389 -D "cn=admin,dc=capitalhumano,dc=local" -w admin -b "ou=consultores,dc=capitalhumano,dc=local" >/dev/null 2>&1; then
+          for f in /ldap-custom/*.ldif; do
+            [ -e "$$f" ] && ldapadd -x -H ldap://ldap:389 -D "cn=admin,dc=capitalhumano,dc=local" -w admin -f "$$f" || true
+          done
+        fi
+    networks:
+      - tp-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: capital-humano-backend
+    ports:
+      - "8080:8080"
+    environment:
+      - SERVER_PORT=8080
+      - SPRING_PROFILES_ACTIVE=ldap
+      - CAPITALHUMANO_LDAP_URL=ldap://ldap:389
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/capitalhumano
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-capital}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-capital}
+      # CU033 - Generar pregunta con IA: los valores salen del archivo .env (ver .env.example)
+      - IA_BASE_URL=${IA_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
+      - IA_MODELO=${IA_MODELO:-gemini-3.5-flash-lite}
+      - IA_API_KEY=${IA_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      ldap:
+        condition: service_started
+    networks:
+      - tp-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8080/api
+    container_name: capital-humano-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - BACKEND_URL=http://backend:8080
+      - NEXT_PUBLIC_API_URL=http://localhost:8080/api
+    depends_on:
+      - backend
+    networks:
+      - tp-network
+
+volumes:
+  pg_data:
+  ldap_data:
+  ldap_config:
+
+networks:
+  tp-network:
+    driver: bridge
