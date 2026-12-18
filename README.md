@@ -1,5 +1,12 @@
 # C@pital Humano — Trabajo Práctico de Implementación
 
+Aclaracion: Este TP fue desarrollado de forma grupal para 2 materias distintas, Diseño de sistemas y Desarrollo de Software.
+Me toco participar en el diseño, implementacion y correccion de los CU 6, 8, 9, 11, 15, 21 (antes de la aplicacion del patron Strategy), 23 (correccion del funcionamiento ajustandolo a lo pedido en el flujo del CU) y 28.
+
+Links a los repositorios originales:
+TP Diseño: https://github.com/tadegmor/tp-disenio
+TP Desarrollo: https://github.com/pedromartinez0201/tp-desarrollosoftware
+
 Sistema web para la gestión de puestos, competencias, factores, preguntas, candidatos, evaluaciones y emisión de órdenes de mérito, desarrollado para la cátedra de **Desarrollo de Software** (UTN FRSF).
 
 ## Índice
